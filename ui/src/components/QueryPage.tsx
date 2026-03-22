@@ -20,11 +20,12 @@ const GRID = [
 interface QueryPageProps {
   onExit: () => void;
   onSubmit?: (prompt: string) => void;
+  title?: string;
 }
 
 type Mode = 'row' | 'letter';
 
-export default function QueryPage({ onExit, onSubmit }: QueryPageProps) {
+export default function QueryPage({ onExit, onSubmit, title = 'Query' }: QueryPageProps) {
   const [mode, setMode] = useState<Mode>('row');
   const [sentence, setSentence] = useState('');
   const [prefix, setPrefix] = useState('');
@@ -156,9 +157,9 @@ export default function QueryPage({ onExit, onSubmit }: QueryPageProps) {
       : null;
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-start p-6 md:p-12 font-sans relative overflow-hidden bg-[#ddd7cf]">
+    <div className="h-full w-full flex flex-col items-center justify-start p-4 md:p-8 font-sans relative overflow-hidden bg-[#ddd7cf]">
       {/* Background Mesh Gradient — slightly richer on darker base */}
-      <div className="absolute inset-0 z-0 opacity-50">
+      <div className="absolute inset-0 z-0 opacity-70">
         <motion.div
           animate={{ scale: [1, 1.2, 1], rotate: [0, 90, 0] }}
           transition={{ duration: 20, repeat: Infinity, ease: 'linear' }}
@@ -190,12 +191,12 @@ export default function QueryPage({ onExit, onSubmit }: QueryPageProps) {
       <motion.header
         initial={{ opacity: 0, y: -12 }}
         animate={{ opacity: 1, y: 0 }}
-        className="text-center mb-6 z-10 w-full"
+        className="text-center mb-2 md:mb-4 z-10 w-full flex-shrink-0"
       >
         <h1 className="text-3xl md:text-4xl font-light tracking-tighter text-[#3d312a]">
           Para<span className="font-bold text-[#e06c53]">Pal</span>{' '}
-          <span className="text-lg md:text-xl opacity-35 tracking-[0.2em] font-normal">
-            Query
+          <span className="text-lg md:text-xl opacity-60 tracking-[0.2em] font-normal">
+            {title}
           </span>
         </h1>
       </motion.header>
@@ -203,9 +204,9 @@ export default function QueryPage({ onExit, onSubmit }: QueryPageProps) {
       {/* Sentence Display with Ghost Text — floating, no white block */}
       <motion.div
         layout
-        className="w-full max-w-5xl z-10 min-h-[88px] flex items-center justify-center text-center px-6 py-8 mb-8"
+        className="w-full max-w-5xl z-10 min-h-[64px] flex items-center justify-center text-center px-6 py-2 mb-4 flex-shrink-0"
       >
-        <h2 className="text-4xl md:text-5xl font-light tracking-tight text-[#3d312a] drop-shadow-sm">
+        <h2 className="text-3xl md:text-4xl font-light tracking-tight text-[#3d312a] drop-shadow-sm">
           {!sentence && !prefix ? (
             <span className="opacity-20 italic">Start typing...</span>
           ) : (
@@ -226,8 +227,8 @@ export default function QueryPage({ onExit, onSubmit }: QueryPageProps) {
       </motion.div>
 
       {/* Main Grid — letters float without tiles; active row scales, other rows blur in row mode */}
-      <div className="relative w-full max-w-6xl flex-1 flex flex-col items-center justify-center z-10">
-        <motion.div className="w-full flex flex-col gap-7 md:gap-8">
+      <div className="relative w-full max-w-6xl flex-1 flex flex-col items-center justify-center z-10 min-h-0 py-2">
+        <motion.div className="w-full h-full flex flex-col justify-evenly gap-2 md:gap-4">
           {GRID.map((row, rIdx) => {
             const isScanningRow = mode === 'row' && activeIndex === rIdx;
             const isLetterRow = mode === 'letter' && selectedRow === rIdx;
@@ -242,10 +243,10 @@ export default function QueryPage({ onExit, onSubmit }: QueryPageProps) {
                 transition={{ type: 'spring', stiffness: 320, damping: 28 }}
                 animate={{
                   scale: isFocusedRow ? 1.07 : 1,
-                  filter: dimOtherRows ? 'blur(3px)' : 'blur(0px)',
-                  opacity: dimOtherRows ? 0.42 : 1,
+                  filter: dimOtherRows ? 'blur(1.5px)' : 'blur(0px)',
+                  opacity: dimOtherRows ? 0.65 : 1,
                 }}
-                className={`flex w-full flex-wrap gap-x-8 gap-y-4 md:gap-x-10 md:gap-y-5 justify-center items-center px-4 py-3 md:px-6 md:py-4 rounded-3xl transition-colors duration-300 ${
+                className={`flex w-full flex-wrap gap-x-6 gap-y-2 md:gap-x-10 justify-center items-center px-2 py-2 md:px-6 md:py-3 rounded-3xl transition-colors duration-300 ${
                   isFocusedRow ? 'relative z-20 shadow-[0_12px_40px_-12px_rgba(224,108,83,0.35)]' : 'z-10'
                 }`}
               >
@@ -269,7 +270,7 @@ export default function QueryPage({ onExit, onSubmit }: QueryPageProps) {
                         min-w-[2.75rem] min-h-[2.75rem] md:min-w-[3.25rem] md:min-h-[3.25rem]
                         flex items-center justify-center
                         px-3 py-2 md:px-4 md:py-3
-                        font-bold text-5xl md:text-6xl
+                        font-bold text-4xl md:text-5xl
                         bg-transparent border-0 shadow-none
                         transition-all duration-300
                         ${isLetterActive ? 'ring-2 ring-[#e06c53] ring-offset-4 ring-offset-[#ddd7cf] rounded-2xl z-20' : ''}
@@ -301,83 +302,10 @@ export default function QueryPage({ onExit, onSubmit }: QueryPageProps) {
         </motion.div>
       </div>
 
-      {/* Status Bar */}
-      <motion.footer
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        className="w-full max-w-5xl mt-12 flex items-center justify-between z-10 px-6 py-4 rounded-3xl border border-[#3d312a]/10 bg-[#3d312a]/[0.06] backdrop-blur-md"
-      >
-        <div className="flex items-center gap-8">
-          <div className="flex items-center gap-3">
-            <div
-              className={`w-2.5 h-2.5 rounded-full ${
-                mode === 'row'
-                  ? 'bg-[#e06c53] shadow-[0_0_10px_rgba(224,108,83,0.5)]'
-                  : 'bg-[#3d312a]/10'
-              }`}
-            />
-            <span
-              className={`text-[10px] font-bold tracking-[0.2em] ${
-                mode === 'row' ? 'text-[#e06c53]' : 'text-[#3d312a]/30'
-              }`}
-            >
-              Row Mode
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <div
-              className={`w-2.5 h-2.5 rounded-full ${
-                mode === 'letter'
-                  ? 'bg-[#e06c53] shadow-[0_0_10px_rgba(224,108,83,0.5)]'
-                  : 'bg-[#3d312a]/10'
-              }`}
-            />
-            <span
-              className={`text-[10px] font-bold tracking-[0.2em] ${
-                mode === 'letter' ? 'text-[#e06c53]' : 'text-[#3d312a]/30'
-              }`}
-            >
-              Letter Mode
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-6">
-          {prefix && (
-            <div className="px-4 py-1.5 rounded-full bg-[#e06c53]/10 text-[#e06c53] text-[10px] font-bold tracking-widest border border-[#e06c53]/20">
-              BUFFER: {prefix}
-            </div>
-          )}
-          {loading && (
-            <div className="px-4 py-1.5 rounded-full bg-amber-500/10 text-amber-700 text-[10px] font-medium">
-              Loading suggestion…
-            </div>
-          )}
-          {error && (
-            <div className="px-4 py-1.5 rounded-full bg-red-500/10 text-red-600 text-[10px] font-medium" title={error}>
-              {error}
-            </div>
-          )}
-          {recommendation && !loading && (
-            <div className="px-4 py-1.5 rounded-full bg-[#9ca3af]/20 text-[#6b7280] text-[10px] font-bold tracking-widest">
-              TAB to accept: {recommendation}
-            </div>
-          )}
-          <div className="flex items-center gap-3 text-[#3d312a]/40">
-            <div className="px-2.5 py-1 rounded-lg bg-[#3d312a]/10 border border-[#3d312a]/15 font-bold text-[9px]">
-              CLENCH
-            </div>
-            <span className="text-[9px] font-bold tracking-[0.15em]">
-              EMG to select
-            </span>
-          </div>
-        </div>
-      </motion.footer>
-
       {/* Exit Button */}
       <button
         onClick={onExit}
-        className="fixed top-8 right-8 w-14 h-14 rounded-2xl border border-[#3d312a]/15 bg-[#3d312a]/[0.06] backdrop-blur-md flex items-center justify-center text-[#3d312a]/50 hover:text-[#e06c53] hover:bg-[#3d312a]/10 transition-all z-50 group"
+        className="fixed top-8 right-8 w-14 h-14 rounded-2xl border border-[#3d312a]/20 bg-[#3d312a]/10 backdrop-blur-md flex items-center justify-center text-[#3d312a]/80 hover:text-[#e06c53] hover:bg-[#3d312a]/20 transition-all z-50 group shadow-sm"
       >
         <X className="w-7 h-7 transition-transform group-hover:rotate-90" />
       </button>
