@@ -1,0 +1,5 @@
+{
+  "name": "Parapal",
+  "description": "An accessible smart home control interface for paralyzed individuals featuring an automated scanning UI with glassmorphism design.",
+  "requestFramePermissions": []
+}
