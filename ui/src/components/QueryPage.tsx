@@ -61,8 +61,9 @@ export default function QueryPage({ onExit, onSubmit, title = 'Query' }: QueryPa
     };
   }, [nextIndex]);
 
+  const rippleCounter = useRef(0);
   const addRipple = () => {
-    const id = Date.now();
+    const id = ++rippleCounter.current;
     setRipples((prev) => [...prev, { id, x: 50, y: 50 }]);
     setTimeout(() => setRipples((prev) => prev.filter((r) => r.id !== id)), 1000);
   };

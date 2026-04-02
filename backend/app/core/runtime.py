@@ -18,7 +18,9 @@ from app.services.ganglion import ganglion_service
 @dataclass
 class StreamConfig:
     window_size: int = settings.emg_window_size
-    interval_s: float = 0.10
+    interval_s: float = 0.05
+    """Send every Nth envelope sample over WS (reduces JSON size; chart does not need full rate)."""
+    display_stride: int = 2
 
 
 class ConnectionManager:
@@ -43,6 +45,39 @@ class ConnectionManager:
                 dead.add(ws)
         for ws in dead:
             self.disconnect(ws)
+
+
+def _compute_emg_ws_payload(window_size: int, display_stride: int) -> Optional[Dict[str, Any]]:
+    """CPU-heavy path: run in a worker thread so HTTP + WS stay responsive."""
+    window = ganglion_service.get_current_data(window_size)
+    if window is None or window.size == 0:
+        return None
+    if window.ndim != 2:
+        return None
+    if int(window.shape[1]) < int(window_size):
+        return None
+
+    sr = int(ganglion_service.sample_rate)
+    pre = preprocess_emg_window(window, sr)
+    feats = extract_features_from_preprocessed(pre, sample_rate=sr)
+    pred = None
+    if model_store.is_ready:
+        pred = model_store.predict_from_features(feats)
+
+    display_env = smooth_envelope_for_display(pre.x_smooth, sr)
+    stride = max(1, int(display_stride))
+    if stride > 1:
+        display_env = display_env[:, ::stride]
+
+    return {
+        "ts": time.time(),
+        "sample_rate": sr,
+        "window_size": int(window.shape[1]),
+        "window_stride": stride,
+        "channels": int(window.shape[0]),
+        "window": display_env.astype(np.float32, copy=False).tolist(),
+        "prediction": pred,
+    }
 
 
 class Runtime:
@@ -74,37 +109,13 @@ class Runtime:
         while True:
             await asyncio.sleep(self.stream_cfg.interval_s)
             try:
-                window = ganglion_service.get_current_data(self.stream_cfg.window_size)
-                if window is None or window.size == 0:
-                    continue
-
-                # Ensure shape (channels, samples)
-                if window.ndim != 2:
-                    continue
-
-                # BrainFlow can return fewer samples early; skip until full window.
-                if int(window.shape[1]) < int(self.stream_cfg.window_size):
-                    continue
-
-                sr = int(ganglion_service.sample_rate)
-                pre = preprocess_emg_window(window, sr)
-                feats = extract_features_from_preprocessed(pre, sample_rate=sr)
-                pred = None
-                if model_store.is_ready:
-                    pred = model_store.predict_from_features(feats)
-
-                display_env = smooth_envelope_for_display(pre.x_smooth, sr)
-                payload: Dict[str, Any] = {
-                    "ts": time.time(),
-                    "sample_rate": sr,
-                    "window_size": int(window.shape[1]),
-                    "channels": int(window.shape[0]),
-                    # Extra-smoothed envelope for charts (features still use pre.x_smooth above)
-                    "window": display_env.astype(np.float32).tolist(),
-                    "features": feats.astype(np.float32).tolist(),
-                    "prediction": pred,
-                }
-                await self.ws.broadcast_json(payload)
+                payload = await asyncio.to_thread(
+                    _compute_emg_ws_payload,
+                    self.stream_cfg.window_size,
+                    self.stream_cfg.display_stride,
+                )
+                if payload is not None:
+                    await self.ws.broadcast_json(payload)
             except Exception:
                 # Never let the publisher die; just skip this tick.
                 continue

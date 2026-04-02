@@ -8,6 +8,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import HomePage from './components/HomePage';
 import QueryPage from './components/QueryPage';
 import ChatAnswerPage from './components/ChatAnswerPage';
+import { speakWithTtsFallback } from './lib/speakTts';
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<'home' | 'query' | 'talk' | 'google' | 'chat-answer'>('home');
@@ -35,16 +36,7 @@ export default function App() {
   const handleTalkSubmit = async (prompt: string) => {
     setLastAction('Generating audio...');
     try {
-      const res = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: prompt }),
-      });
-      if (!res.ok) throw new Error('TTS failed');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      audio.play();
+      await speakWithTtsFallback(prompt);
       setLastAction(`Playing: ${prompt}`);
     } catch (err) {
       console.error(err);
@@ -54,19 +46,11 @@ export default function App() {
   };
 
   const handleGoogleSubmit = async (prompt: string) => {
+    const line = `Hey Google! ${prompt}`;
     setLastAction('Invoking Google...');
     try {
-      const res = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: `Hey Google! ${prompt}` }),
-      });
-      if (!res.ok) throw new Error('TTS failed');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      audio.play();
-      setLastAction(`Playing: Hey Google! ${prompt}`);
+      await speakWithTtsFallback(line);
+      setLastAction(`Playing: ${line}`);
     } catch (err) {
       console.error(err);
       setLastAction('Error generating audio');

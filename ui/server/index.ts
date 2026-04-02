@@ -9,6 +9,26 @@ app.use(express.json());
 const GEMINI_API_KEY = process.env.VITE_GEMINI_API_KEY;
 const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY;
 const PORT = 3001;
+/** User-facing answer length for /api/chat (TTS-friendly). */
+const CHAT_MAX_ANSWER_CHARS = 250;
+/** Enough headroom for ~250 Latin chars without mid-token truncation. */
+const CHAT_MAX_OUTPUT_TOKENS = 256;
+
+const CHAT_SYSTEM_INSTRUCTION = `You are an AI assistant for someone using a BCI (Brain-Computer Interface). Answer the user's query with a single short summary in plain language.
+
+Rules:
+- Your entire reply must be at most ${CHAT_MAX_ANSWER_CHARS} characters (count spaces and punctuation).
+- Do not exceed this character limit. If you need to shorten, prefer ending at a full sentence within the limit.
+- Never stop mid-sentence because of length; rewrite to fit so the summary reads as complete.`;
+
+function clampAnswerToMaxChars(text: string, max: number): string {
+  const t = text.trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const lastSpace = cut.lastIndexOf(' ');
+  if (lastSpace > max * 0.5) return cut.slice(0, lastSpace).trimEnd();
+  return cut.trimEnd();
+}
 
 const PROMPT = `You help someone with ALS type. They enter text character by character.
 Given their partial word, suggest a completion that BEGINS WITH those exact letters.
@@ -145,9 +165,9 @@ app.post('/api/chat', async (req, res) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{
-            parts: [{ text: `You are an AI assistant for someone using a BCI (Brain-Computer Interface). Please provide a helpful, very concise answer (1-3 sentences maximum) to the following query:\n\n${prompt}` }],
+            parts: [{ text: `${CHAT_SYSTEM_INSTRUCTION}\n\nUser query:\n${prompt}` }],
           }],
-          generationConfig: { maxOutputTokens: 250 },
+          generationConfig: { maxOutputTokens: CHAT_MAX_OUTPUT_TOKENS },
         }),
       }
     );
@@ -160,7 +180,8 @@ app.post('/api/chat', async (req, res) => {
 
     const data = await geminiRes.json();
     console.log("Raw Gemini API response:", JSON.stringify(data, null, 2));
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    const text = raw ? clampAnswerToMaxChars(raw, CHAT_MAX_ANSWER_CHARS) : '';
 
     res.json({ answer: text || "I'm sorry, I couldn't generate an answer." });
   } catch (err) {

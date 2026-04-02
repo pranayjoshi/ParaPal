@@ -14,6 +14,7 @@ router = APIRouter()
 class StreamConfigRequest(BaseModel):
     window_size: Optional[int] = None
     interval_s: Optional[float] = None
+    display_stride: Optional[int] = None
 
 
 @router.post("/stream/start")
@@ -22,6 +23,8 @@ async def start_stream(cfg: StreamConfigRequest = StreamConfigRequest()) -> Dict
         runtime.stream_cfg.window_size = int(cfg.window_size)
     if cfg.interval_s is not None:
         runtime.stream_cfg.interval_s = float(cfg.interval_s)
+    if cfg.display_stride is not None:
+        runtime.stream_cfg.display_stride = max(1, int(cfg.display_stride))
 
     ok = await ganglion_service.start_stream()
     if ok:

@@ -9,8 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.ndimage import median_filter, uniform_filter1d
-from scipy.signal import butter, filtfilt, iirnotch
+from scipy.ndimage import uniform_filter1d
+from scipy.signal import butter, filtfilt, iirnotch, sosfiltfilt, tf2sos
 
 
 def _demean(x: np.ndarray) -> np.ndarray:
@@ -24,9 +24,13 @@ def _notch(x: np.ndarray, sample_rate: int, freq_hz: float, q: float = 30.0) -> 
         return x
     b, a = iirnotch(w0, q)
     try:
-        return filtfilt(b, a, x, axis=-1)
+        sos = tf2sos(b, a)
+        return sosfiltfilt(sos, x, axis=-1)
     except ValueError:
-        return x
+        try:
+            return filtfilt(b, a, x, axis=-1)
+        except ValueError:
+            return x
 
 
 def _bandpass(
@@ -41,22 +45,24 @@ def _bandpass(
     high = min(0.99, high_hz / nyq)
     if high <= low:
         return x
-    b, a = butter(4, [low, high], btype="bandpass")
     try:
-        return filtfilt(b, a, x, axis=-1)
+        sos = butter(4, [low, high], btype="bandpass", output="sos")
+        return sosfiltfilt(sos, x, axis=-1)
     except ValueError:
-        return x
+        b, a = butter(4, [low, high], btype="bandpass")
+        try:
+            return filtfilt(b, a, x, axis=-1)
+        except ValueError:
+            return x
 
 
 def _moving_average_rect(x_rect: np.ndarray, win: int) -> np.ndarray:
     """Smooth rectified EMG (linear envelope). win >= 1."""
     if win <= 1:
         return x_rect.astype(np.float32, copy=False)
-    c, _ = x_rect.shape
-    out = np.empty_like(x_rect, dtype=np.float64)
-    for i in range(c):
-        out[i] = uniform_filter1d(x_rect[i].astype(np.float64), size=int(win), mode="nearest")
-    return out.astype(np.float32, copy=False)
+    x64 = x_rect.astype(np.float64, copy=False)
+    y = uniform_filter1d(x64, size=int(win), axis=-1, mode="nearest")
+    return y.astype(np.float32, copy=False)
 
 
 @dataclass
@@ -79,21 +85,15 @@ def smooth_envelope_for_display(
     """
     if x_smooth.ndim != 2:
         raise ValueError("x_smooth must be (channels, samples)")
-    c, t = x_smooth.shape
+    _, t = x_smooth.shape
     if t < 2:
         return x_smooth.astype(np.float32, copy=False)
     w = max(3, int(round(sample_rate * (extra_ms / 1000.0))))
     w = min(w, max(3, t // 2))
-    y = _moving_average_rect(x_smooth.astype(np.float64), w)
-    # Suppress impulsive spikes in the envelope (calmer trace at rest)
-    out = np.empty_like(y, dtype=np.float64)
-    for i in range(c):
-        if t < 3:
-            out[i] = y[i]
-        else:
-            k = min(5, t)
-            out[i] = median_filter(y[i], size=k, mode="nearest")
-    return out.astype(np.float32, copy=False)
+    x64 = x_smooth.astype(np.float64, copy=False)
+    # Single vectorized pass (median pass removed — was a major CPU cost per frame).
+    y = uniform_filter1d(x64, size=int(w), axis=-1, mode="nearest")
+    return y.astype(np.float32, copy=False)
 
 
 def preprocess_emg_window(

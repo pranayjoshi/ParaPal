@@ -4,12 +4,14 @@ Uses BrainFlow for OpenBCI Ganglion connectivity
 """
 
 import asyncio
-import numpy as np
-from typing import Optional, Callable, List, Dict, Any
+import logging
+import threading
+from collections import deque
 from dataclasses import dataclass
 from enum import Enum
-import logging
-from collections import deque
+from typing import Any, Callable, Dict, List, Optional
+
+import numpy as np
 
 from app.core.channel_select import take_active_channel
 
@@ -62,6 +64,8 @@ class GanglionService:
         self._external_enabled: bool = False
         self._external_buffer: deque[np.ndarray] = deque(maxlen=256)
         self._external_channels: Optional[int] = None
+        # BrainFlow / ingest reads are not documented thread-safe; serialize all buffer access.
+        self._board_lock = threading.Lock()
 
     async def scan_devices(self) -> List[DeviceInfo]:
         """
@@ -264,28 +268,29 @@ class GanglionService:
         Get current data from the board buffer
         Returns: numpy array of shape (channels, samples)
         """
-        if not self.is_streaming:
-            return None
-        if not self.board:
-            if self._external_enabled:
-                return take_active_channel(self._get_external_window(num_samples))
-            if self.current_device and self.current_device.board_id == -1:
-                return take_active_channel(self._generate_synthetic(num_samples))
-            return None
+        with self._board_lock:
+            if not self.is_streaming:
+                return None
+            if not self.board:
+                if self._external_enabled:
+                    return take_active_channel(self._get_external_window(num_samples))
+                if self.current_device and self.current_device.board_id == -1:
+                    return take_active_channel(self._generate_synthetic(num_samples))
+                return None
 
-        try:
-            data = self.board.get_current_board_data(num_samples)
+            try:
+                data = self.board.get_current_board_data(num_samples)
 
-            # Extract only EMG channels
-            if self.emg_channels:
-                emg_data = data[self.emg_channels, :]
-                return take_active_channel(emg_data)
+                # Extract only EMG channels
+                if self.emg_channels:
+                    emg_data = data[self.emg_channels, :]
+                    return take_active_channel(emg_data)
 
-            return take_active_channel(data)
+                return take_active_channel(data)
 
-        except Exception as e:
-            logger.error(f"Failed to get data: {e}")
-            return None
+            except Exception as e:
+                logger.error(f"Failed to get data: {e}")
+                return None
 
     def _generate_synthetic(self, num_samples: int) -> np.ndarray:
         # EMG-ish signal: band-limited noise + intermittent bursts.
@@ -318,16 +323,17 @@ class GanglionService:
         if ch <= 0 or n <= 0:
             return
 
-        if self._external_channels is None:
-            self._external_channels = ch
-            self.emg_channels = list(range(ch))
-        elif self._external_channels != ch:
-            self._external_buffer.clear()
-            self._external_channels = ch
-            self.emg_channels = list(range(ch))
+        with self._board_lock:
+            if self._external_channels is None:
+                self._external_channels = ch
+                self.emg_channels = list(range(ch))
+            elif self._external_channels != ch:
+                self._external_buffer.clear()
+                self._external_channels = ch
+                self.emg_channels = list(range(ch))
 
-        self.sample_rate = int(sample_rate)
-        self._external_buffer.append(data.astype(np.float32, copy=False))
+            self.sample_rate = int(sample_rate)
+            self._external_buffer.append(data.astype(np.float32, copy=False))
 
     def _get_external_window(self, num_samples: int) -> Optional[np.ndarray]:
         if self._external_channels is None:
@@ -336,11 +342,20 @@ class GanglionService:
             return None
         num_samples = int(max(1, num_samples))
 
+        # Only concatenate recent chunks until we have enough samples (not the full deque).
         chunks = list(self._external_buffer)
-        if not chunks:
+        picked: List[np.ndarray] = []
+        total = 0
+        for ch in reversed(chunks):
+            picked.append(ch)
+            total += int(ch.shape[1])
+            if total >= num_samples:
+                break
+        picked.reverse()
+        if not picked:
             return None
         try:
-            x = np.concatenate(chunks, axis=1)
+            x = np.concatenate(picked, axis=1) if len(picked) > 1 else picked[0]
         except Exception:
             return None
         if x.shape[1] < num_samples:
@@ -351,18 +366,19 @@ class GanglionService:
         """
         Get all data from board buffer (clears buffer)
         """
-        if not self.board:
-            return None
+        with self._board_lock:
+            if not self.board:
+                return None
 
-        try:
-            data = self.board.get_board_data()
-            if self.emg_channels:
-                return take_active_channel(data[self.emg_channels, :])
-            return take_active_channel(data)
+            try:
+                data = self.board.get_board_data()
+                if self.emg_channels:
+                    return take_active_channel(data[self.emg_channels, :])
+                return take_active_channel(data)
 
-        except Exception as e:
-            logger.error(f"Failed to get board data: {e}")
-            return None
+            except Exception as e:
+                logger.error(f"Failed to get board data: {e}")
+                return None
 
     def add_data_callback(self, callback: Callable):
         """

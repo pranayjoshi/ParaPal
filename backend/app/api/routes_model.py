@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Dict
 
 import numpy as np
@@ -68,7 +69,7 @@ async def get_prediction() -> Dict[str, Any]:
     Current model prediction on the live buffer: top label, its confidence %, and all class %.
     Requires streaming + trained model (same as POST /model/predict_current).
     """
-    pred = _predict_current_window()
+    pred = await asyncio.to_thread(_predict_current_window)
     probs = pred.get("probs") or {}
     label = str(pred.get("label", ""))
     confidence_pct = round(float(probs.get(label, 0.0)) * 100.0, 2)
@@ -83,6 +84,6 @@ async def get_prediction() -> Dict[str, Any]:
 
 @router.post("/model/predict_current")
 async def predict_current() -> Dict[str, Any]:
-    pred = _predict_current_window()
+    pred = await asyncio.to_thread(_predict_current_window)
     return {"ok": True, "prediction": pred}
 

@@ -58,58 +58,70 @@ def feature_vector_length(num_channels: int) -> int:
     return int(num_channels) * 12
 
 
+def _features_one_channel(
+    x_bp: np.ndarray,
+    x_sm: np.ndarray,
+    ch: int,
+    t: int,
+    n50: int,
+) -> np.ndarray:
+    row_bp = x_bp[ch : ch + 1, :]
+    row_sm = x_sm[ch : ch + 1, :]
+
+    mad = float(np.median(np.abs(row_bp - np.median(row_bp, axis=-1, keepdims=True)), axis=-1) + 1e-12)
+    thr = float(3.0 * mad)
+
+    mav_b = float(_mav(row_bp)[0])
+    rms_b = float(_rms(row_bp)[0])
+    var_b = float(_var(row_bp)[0])
+    wl_b = float(_wl(row_bp)[0])
+    zc_b = float(_zc(row_bp, thr)[0])
+    ssc_b = float(_ssc(row_bp, thr)[0])
+
+    mav_e = float(_mav(row_sm)[0])
+    rms_e = float(_rms(row_sm)[0])
+    iemg = float(np.mean(row_sm, axis=-1)[0])
+
+    seg_bp = x_bp[ch, -n50:] if t >= n50 else x_bp[ch, :]
+    seg_sm = x_sm[ch, -n50:] if t >= n50 else x_sm[ch, :]
+
+    peak50 = float(np.max(np.abs(seg_bp)))
+    slope50 = float(np.max(np.abs(np.diff(seg_sm)))) if seg_sm.size >= 2 else 0.0
+    zc50 = _zero_crossings_segment(seg_bp, thr)
+
+    return np.array(
+        [
+            mav_b,
+            rms_b,
+            var_b,
+            wl_b,
+            zc_b,
+            ssc_b,
+            mav_e,
+            rms_e,
+            iemg,
+            peak50,
+            slope50,
+            zc50,
+        ],
+        dtype=np.float64,
+    )
+
+
 def extract_features_from_preprocessed(pre: PreprocessedEmg, sample_rate: int) -> np.ndarray:
     x_bp = pre.x_bp.astype(np.float64, copy=False)
     x_sm = pre.x_smooth.astype(np.float64, copy=False)
     c, t = x_bp.shape
     n50 = max(2, int(round(sample_rate * 0.050)))
 
-    out: list[float] = []
+    # Live path is always a single active channel — avoid Python list churn.
+    if c == 1:
+        return _features_one_channel(x_bp, x_sm, 0, t, n50)
+
+    parts: list[np.ndarray] = []
     for ch in range(c):
-        row_bp = x_bp[ch : ch + 1, :]
-        row_sm = x_sm[ch : ch + 1, :]
-
-        mad = float(np.median(np.abs(row_bp - np.median(row_bp, axis=-1, keepdims=True)), axis=-1) + 1e-12)
-        thr = float(3.0 * mad)
-
-        # Bandpassed signal: classic EMG features
-        mav_b = float(_mav(row_bp)[0])
-        rms_b = float(_rms(row_bp)[0])
-        var_b = float(_var(row_bp)[0])
-        wl_b = float(_wl(row_bp)[0])
-        zc_b = float(_zc(row_bp, thr)[0])
-        ssc_b = float(_ssc(row_bp, thr)[0])
-
-        # Rectified-smoothed envelope
-        mav_e = float(_mav(row_sm)[0])
-        rms_e = float(_rms(row_sm)[0])
-        iemg = float(np.mean(row_sm, axis=-1)[0])
-
-        seg_bp = x_bp[ch, -n50:] if t >= n50 else x_bp[ch, :]
-        seg_sm = x_sm[ch, -n50:] if t >= n50 else x_sm[ch, :]
-
-        peak50 = float(np.max(np.abs(seg_bp)))
-        slope50 = float(np.max(np.abs(np.diff(seg_sm)))) if seg_sm.size >= 2 else 0.0
-        zc50 = _zero_crossings_segment(seg_bp, thr)
-
-        out.extend(
-            [
-                mav_b,
-                rms_b,
-                var_b,
-                wl_b,
-                zc_b,
-                ssc_b,
-                mav_e,
-                rms_e,
-                iemg,
-                peak50,
-                slope50,
-                zc50,
-            ]
-        )
-
-    return np.asarray(out, dtype=np.float64)
+        parts.append(_features_one_channel(x_bp, x_sm, ch, t, n50))
+    return np.concatenate(parts, axis=0)
 
 
 def extract_features(window: np.ndarray, sample_rate: int) -> np.ndarray:
